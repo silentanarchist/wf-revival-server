@@ -26,10 +26,22 @@ Checks:
           counted once they play a card that lowers costs or gives Energy back (COST_CHANGERS).
 Friend challenges (rooms without a mode in the lobby name) play under rules the record does not carry: only the
 deck check runs there, against the mode the deck size points to.
+
+False alarms taken out on 2026-11-29 (all 164 open automatic reports were one of these four):
+  - a warlord in its alternate art is sent as "HB_<warlord id>" (the game's own style id) or "<id>#HB" (the mod's
+    recreated styles): the same warlord, see _warlord();
+  - a Draft deck is whatever the player drafted: no copy or legendary limits there;
+  - the card numbering starts with the deck of the player who really went first. That is the server's coin, except
+    in a friend challenge whose rules say who goes first, or when the coin was tossed again because someone else
+    joined the room first: when every play fits the other order and none fits the coin's, the other order is used;
+  - Dark Angels Secrets are created in the deck during the match (Obscure Ritual refills all Energy, Convoke the
+    Circle lowers three cards by 3), so their plays carry numbers the record cannot name: a Dark Angels player's
+    turns stop being counted at the first created card they play.
 """
 import re
 
 PLAY, END_TURN = 5, 14
+DARK_ANGELS = 110        # the army whose Secrets are created in the deck during the match
 MANA_SLACK = 3           # cost reductions and Energy gains the server cannot see: this much over the bound is normal...
 MANA_WILD = 10           # ...this much over in one turn is not (real matches reach +6 with cost tricks; a memory edit shows +20 or more)
 MANA_REPEAT = 3          # or this many turns at least 5 over
@@ -68,7 +80,17 @@ def _rules_for(lobby, deck_sizes, rules):
     return None, None
 
 
-def check_deck(deck, gv, carddata, long_copies=None, long_game=False):
+def _warlord(card_id, carddata):
+    """The warlord a deck's warlord id stands for: itself, or the warlord behind an alternate-art style id."""
+    if not isinstance(card_id, str) or card_id in carddata:
+        return card_id
+    for base in (card_id[3:] if card_id.startswith("HB_") else None, card_id[:-3] if card_id.endswith("#HB") else None):
+        if base and (carddata.get(base) or {}).get("kind") == "hero":
+            return base
+    return card_id
+
+
+def check_deck(deck, gv, carddata, long_copies=None, long_game=False, draft=False):
     """Problems with one deck list (SerializedPlayerDeckData as the game sent it), as short texts."""
     out = []
     if not isinstance(deck, dict):
@@ -80,7 +102,7 @@ def check_deck(deck, gv, carddata, long_copies=None, long_game=False):
     size = gv.get("deckSize") if gv else None
     if size and len(cards) != size:
         out.append("%d cards, the mode plays %d" % (len(cards), size))
-    w = carddata.get(warlord) if isinstance(warlord, str) else None
+    w = carddata.get(_warlord(warlord, carddata)) if isinstance(warlord, str) else None
     if not w:
         out.append("unknown warlord %r" % (warlord,))
     elif w.get("kind") != "hero" or not w.get("collection"):
@@ -110,7 +132,7 @@ def check_deck(deck, gv, carddata, long_copies=None, long_game=False):
         if d.get("rarity") == 4:
             legendaries += 1
     out.extend(sorted(set(bad))[:8])
-    if gv:
+    if gv and not draft:                                # a drafted deck has as many copies as were drafted
         for cid, n in counts.items():
             d = carddata.get(cid) or {}
             rarity = d.get("rarity")
@@ -125,9 +147,10 @@ def check_deck(deck, gv, carddata, long_copies=None, long_game=False):
     return out[:10]
 
 
-def _numbering(relay):
-    """In-match card number -> (owner player id, card id) for the two decks, or None when the order is unknown."""
-    first = relay.get("goesFirst")                      # the server's coin (2026-10-19 on); without it the order is a guess
+def _numbering(relay, first=None):
+    """In-match card number -> (owner player id, card id) for the two decks, or None when the order is unknown.
+    first: the player whose deck is numbered first (default: the server's coin)."""
+    first = first or relay.get("goesFirst")             # the server's coin (2026-10-19 on); without it the order is a guess
     players = relay.get("players") or {}
     if not first or first not in players or len(players) != 2:
         return None
@@ -145,6 +168,32 @@ def _numbering(relay):
     return table
 
 
+def _cross_plays(table, players):
+    """How many played cards carry a number of the other player's deck under this numbering."""
+    n = 0
+    for pid, p in players.items():
+        for mv in (p.get("moves") or {}).values():
+            act = mv.get("act")
+            if mv.get("typ") == PLAY and isinstance(act, int) and act in table and table[act][0] != pid:
+                n += 1
+    return n
+
+
+def _numbering_played(relay):
+    """(table, first player) as the match was really numbered: the server's coin, or the other order when every play
+    fits that one and not the coin's (a challenge's "goes first" rule; a coin tossed again for a later joiner)."""
+    table = _numbering(relay)
+    players = relay.get("players") or {}
+    first = relay.get("goesFirst")
+    if not table or _cross_plays(table, players) == 0:
+        return table, first
+    other = next(p for p in players if p != first)
+    swapped = _numbering(relay, other)
+    if swapped and _cross_plays(swapped, players) == 0:
+        return swapped, other
+    return table, first
+
+
 def check_match(relay, lobby, room_name, carddata, rules, long_copies=None):
     """[{"player": id, "kind": "deck" | "card" | "mana", "detail": text}] - one per player and kind at most."""
     flags = []
@@ -153,18 +202,19 @@ def check_match(relay, lobby, room_name, carddata, rules, long_copies=None):
     sizes = sorted({len(d["cardLibrary"]) for d in decks.values() if isinstance(d, dict) and isinstance(d.get("cardLibrary"), list)})
     eid, gv = _rules_for(lobby, sizes, rules)
     long_game = bool(eid) and eid.lower().find("long") >= 0
+    draft = bool(eid) and eid.lower().find("draft") >= 0
     matchmade = bool(re.search(r"#([A-Za-z0-9_.-]+)@", lobby or ""))
 
     for pid, deck in decks.items():
         if deck is None:
             continue
-        problems = check_deck(deck, gv or {}, carddata, long_copies, long_game)
+        problems = check_deck(deck, gv or {}, carddata, long_copies, long_game, draft)
         if problems:
             flags.append({"player": pid, "kind": "deck", "detail": ("%s: " % eid if eid else "") + "; ".join(problems)})
 
     # a deck that is not what the mode allows makes the card numbering (and everything below) unreliable; the deck
     # flag is the evidence then
-    table = _numbering(relay) if not flags else None
+    table, first = _numbering_played(relay) if not flags else (None, None)
     if table:
         for pid, p in players.items():
             others = []
@@ -179,8 +229,9 @@ def check_match(relay, lobby, room_name, carddata, rules, long_copies=None):
                 flags.append({"player": pid, "kind": "card", "detail": "played cards of the opponent's deck: " + "; ".join(others[:5])})
 
     if table and gv and matchmade:
-        first = relay.get("goesFirst")
         for pid, p in players.items():
+            w = (decks.get(pid) or {}).get("deckWarlord") if isinstance(decks.get(pid), dict) else None
+            secrets = (carddata.get(_warlord((w or {}).get("id") if isinstance(w, dict) else None, carddata)) or {}).get("army") == DARK_ANGELS
             start = gv.get("startingMana", 1) if pid == first else gv.get("startingManaSecond", gv.get("startingMana", 1))
             per_turn, carry = gv.get("manaPerTurn", 1), gv.get("manaAccumulation", 0)
             if not all(isinstance(x, int) for x in (start, per_turn, carry)):
@@ -199,6 +250,8 @@ def check_match(relay, lobby, room_name, carddata, rules, long_copies=None):
                             changed = True
                         elif isinstance(d.get("cost"), int) and d.get("name") not in SELF_REDUCING:
                             spent += d["cost"]
+                    elif secrets and isinstance(act, int) and act not in table:
+                        changed = True              # a created card: it may be a Secret that refills Energy or lowers costs
                 elif mv.get("typ") == END_TURN:
                     if changed:
                         break
