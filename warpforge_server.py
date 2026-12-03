@@ -430,6 +430,7 @@ class Handler(BaseHTTPRequestHandler):
         #   else  a plain web request.
         self.secure = False
         self.first = b""
+        self.dropped = None         # why this connection ends before a request is read, for the log (see handle)
         try:
             self.request.settimeout(self.timeout)
             if self.client_address[0] in relays():
@@ -444,8 +445,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.first = self.request.recv(1)
                 if not self.first:
                     self.first = None
-        except (OSError, ssl.SSLError):
+                    self.dropped = "encrypted connection set up, then closed by the other side before any request"
+        except (OSError, ssl.SSLError) as e:
             self.first = None       # nothing arrived, or the encrypted connection could not be set up
+            self.dropped = "%s while %s: %s" % (type(e).__name__, "reading the first request inside the encrypted connection"
+                                                if self.secure else "setting up the connection", e)
         try:
             super().setup()
             if self.first and self.first != b"\xfb":
@@ -453,8 +457,9 @@ class Handler(BaseHTTPRequestHandler):
                 # (and, inside https, puts back the byte already read).
                 self.rfile = io.BufferedReader(_Prefixed(self.first if self.secure else b"", self.request, self),
                                                self.rbufsize if self.rbufsize > 0 else io.DEFAULT_BUFFER_SIZE)
-        except OSError:             # the connection is already gone
+        except OSError as e:        # the connection is already gone
             self.first = None
+            self.dropped = self.dropped or "%s while preparing to read the request: %s" % (type(e).__name__, e)
             self.rfile = self.wfile = io.BytesIO()
 
     def _proxy_header(self):
@@ -496,6 +501,9 @@ class Handler(BaseHTTPRequestHandler):
         # request starts with. Such a connection stays open for the whole session.
         first = self.first
         if first is None:
+            # 2026-12-03: a tester's game had its tester-build check dropped with no answer and nothing in this
+            # log (three starts in one morning). Every connection that ends before a request is read is now noted.
+            log.info("%s: connection closed before a request was read (%s)", self.client_address[0], self.dropped or "no reason recorded")
             return
         if first == b"\xfb":
             if self.secure:
@@ -991,6 +999,14 @@ def crash_reports(folder):
     threading.excepthook = thread_unhandled
 
 
+class _LoggingServer(ThreadingHTTPServer):
+    """The web server, with errors while handling a request written to the server log. Python's own server prints
+    them only to the console window, so a request that failed this way left nothing in logs/server.log and the
+    client just saw its connection closed with no answer (2026-12-03)."""
+    def handle_error(self, request, client_address):
+        log.exception("%s: a request ended with an error and got no answer", client_address[0] if client_address else "?")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--host", default="0.0.0.0", help="address to listen on (default all)")
@@ -1029,7 +1045,7 @@ def main():
         os.path.join(base, "https", "certs")]
     Handler.certificates = Certificates(folders, args.cert, args.key)
     Handler.certificates.context()
-    httpd = ThreadingHTTPServer((args.host, args.port), Handler)
+    httpd = _LoggingServer((args.host, args.port), Handler)
     log.info("%s listening on %s:%d (content: %s)", SERVER_NAME, args.host, args.port, args.content)
     ctrl_c_guard()
     try:
