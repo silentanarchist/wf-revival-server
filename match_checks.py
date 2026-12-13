@@ -102,14 +102,19 @@ def check_deck(deck, gv, carddata, long_copies=None, long_game=False, draft=Fals
     size = gv.get("deckSize") if gv else None
     if size and len(cards) != size:
         out.append("%d cards, the mode plays %d" % (len(cards), size))
+    custom_ok = bool(gv) and gv.get("customCards") is True
     w = carddata.get(_warlord(warlord, carddata)) if isinstance(warlord, str) else None
-    if not w:
+    if isinstance(warlord, str) and warlord.startswith("CUSTOM-"):
+        # a custom warlord (the tester package, 2026-12-13): only in a custom-card mode; its army is not in the card
+        # data, so the deck's army is not checked
+        if not custom_ok:
+            out.append("%s is a custom warlord, not allowed in this mode" % warlord)
+    elif not w:
         out.append("unknown warlord %r" % (warlord,))
     elif w.get("kind") != "hero" or not w.get("collection"):
         out.append("warlord %s is not a playable warlord" % w.get("name", warlord))
     army = w.get("army") if w else None
     counts, legendaries, bad = {}, 0, []
-    custom_ok = bool(gv) and gv.get("customCards") is True
     for c in cards:
         cid = c.get("id") if isinstance(c, dict) else None
         if isinstance(cid, str) and cid.startswith("CUSTOM-"):

@@ -6906,11 +6906,12 @@ class PlayFabEmulator:
             if perms and perms["access"] == "approved" and (perms.get("tester") or perms.get("admin")):
                 owned = {i.get("ItemId") for i in items}
                 for c in self._custom_package_cards():
-                    if c["id"] in owned:
-                        continue
-                    items.append({"ItemId": c["id"], "ItemInstanceId": "RV-" + c["id"], "ItemClass": "Card",
+                    if c["id"] in owned or c.get("collection") is False:
+                        continue        # a card only another card creates (a Talent stratagem) is never owned
+                    hero = c.get("cardType") == 10      # a custom warlord (package v6, 2026-12-13) is owned like the game's
+                    items.append({"ItemId": c["id"], "ItemInstanceId": "RV-" + c["id"], "ItemClass": "Hero" if hero else "Card",
                                   "CatalogVersion": "Warpforge", "DisplayName": c.get("name", c["id"]),
-                                  "RemainingUses": 1 if c.get("rarity") == 4 else 4, "UnitPrice": 0,
+                                  "RemainingUses": 1 if hero or c.get("rarity") == 4 else 4, "UnitPrice": 0,
                                   "PurchaseDate": player.get("Created")})
         except Exception:
             log.exception("inventory: could not add the custom-card package's cards")
