@@ -217,6 +217,10 @@
                  font: 500 80px/1 var(--cond); font-stretch: condensed; text-shadow: 0 0 4px #000, 0 2px 3px #000; }
   .face .fArmour { width: 76px; height: 86px; margin: -43px 0 0 -38px; display: grid; place-items: center; color: #fff; font: 500 66px/1 var(--cond); font-stretch: condensed;
                    background: linear-gradient(#2b3a46, #121a21); border: 0; clip-path: polygon(50% 0, 100% 14%, 92% 62%, 50% 100%, 8% 62%, 0 14%); text-shadow: 0 1px 3px #000; }
+  .face .fIcon { object-fit: contain; }
+  .face .fCost.onIcon, .face .fArmour.onIcon { background: none; clip-path: none; }
+  .face .fCost.onIcon::before { display: none; }
+  .face .fText img.kwIcon { background: none; box-shadow: none; border-radius: 0; object-fit: contain; }
   .face .fGem { width: 34px; height: 34px; margin: -17px 0 0 -17px; transform: rotate(45deg); border: 3px solid #d8dde2; box-shadow: 0 0 8px #0008; }
   .cv { display: grid; grid-template-columns: minmax(220px, 320px) minmax(0, 1fr); gap: 16px; align-items: start; }
   .cvList { max-height: 75vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: #13151a; }
@@ -2844,11 +2848,35 @@ async function showExamples(keyword) {
    The faction frames and the card art (both from the player's own export, see "local card art" below) are the game's 1024 x 1024 textures; the card itself is the 684 x 960 middle, which is the box drawn
    here. Positions are in those texture pixels. */
 const TIERS = { Common: 1, Rare: 2, Epic: 3, Legendary: 4 };
+// The game's own icons, when the player's export has them (card-icons/... in card-art-export.zip; see
+// claude/card-icons-export.md). Without them the card face draws its own stand-ins. Places are where the game draws
+// each one on a 684 x 960 card (export.json "icons" when the export gives them, else measured on official cards).
+const ICON_PLACE = { energy: { x: 572, y: 285, w: 128, h: 128 }, armour: { x: 606, y: 788, w: 92, h: 104 }, rarity: { x: 342, y: 918, w: 70, h: 70 } };
+function faceIcon(name, place) {
+  const url = laCached("card-icons/" + name + ".png");
+  if (!url) return null;
+  const p = Object.assign({}, ICON_PLACE[place], ((localArt.info || {}).icons || {})[name] || ((localArt.info || {}).icons || {})[place]);
+  return el("img", { class: "fIcon", alt: "", src: url, style: `left:${p.x - p.w / 2}px;top:${p.y - p.h / 2}px;width:${p.w}px;height:${p.h}px` });
+}
+// A keyword's icon in rules text: its name (English or the game's word) -> the keyword's id -> card-icons/keyword-<id>.png.
+// An export with keyword icons shows none for a keyword the game draws without one; an older export gets the placeholder.
+function kwIcon(name) {
+  const hasIcons = localArt.entries && [...localArt.entries.keys()].some(n => n.startsWith("card-icons/keyword-"));
+  if (!hasIcons || !schema) return el("i", { class: "kwIcon" });
+  const low = name.toLowerCase().replace(/[:.,]$/, "");
+  const t = schema.traits.find(x => (x.label || "").toLowerCase() === low || (ltTerm("Card_Trait/" + x.id) || "").toLowerCase() === low);
+  const url = t ? laCached("card-icons/keyword-" + t.id + ".png") : "";
+  return url ? el("img", { class: "kwIcon", alt: "", src: url }) : null;
+}
+async function laIcons() {                     // read every icon once, so card faces can draw them straight away
+  if (!localArt.entries) return;
+  for (const n of localArt.entries.keys()) if (n.startsWith("card-icons/")) await laUrl(n);
+}
 function richText(box, text, icons) {           // **Keyword** -> bold, as the game shows keywords
   String(text || "").split(/(\*\*[^*]+\*\*)/).forEach(part => {
     if (!/^\*\*[^*]+\*\*$/.test(part)) { if (part) box.append(document.createTextNode(part)); return; }
     // on a card face the game puts the keyword's icon in front of it; a plain badge holds its place so the text wraps alike
-    box.append(icons ? el("span", { class: "kw" }, el("i", { class: "kwIcon" }), el("b", { text: part.slice(2, -2) })) : el("b", { text: part.slice(2, -2) }));
+    box.append(icons ? el("span", { class: "kw" }, kwIcon(part.slice(2, -2)), el("b", { text: part.slice(2, -2) })) : el("b", { text: part.slice(2, -2) }));
   });
 }
 function cardFace(c, artUrl, width, maskUrl, frameUrl) {
@@ -2885,15 +2913,21 @@ function cardFace(c, artUrl, width, maskUrl, frameUrl) {
   if (!strat) { const nm = block.firstChild; if (len > 150) nm.style.fontSize = "42px"; }
   f.append(block);
   if (!strat) f.append(el("div", { class: "fUnit", text: c.kind === "hero" ? kindName("hero") : c.keyword && c.keyword !== "none" ? lab(schema.keywords, c.keyword) : "" }));
-  if (c.kind !== "hero" && c.cost != null && c.cost >= 0)
-    f.append(el("div", { class: "fCost", style: "left:572px;top:285px", text: String(c.cost) }));     // the same place on every frame
+  if (c.kind !== "hero" && c.cost != null && c.cost >= 0) {
+    const ico = faceIcon("energy", "energy"); if (ico) f.append(ico);
+    f.append(el("div", { class: "fCost" + (ico ? " onIcon" : ""), style: "left:572px;top:285px", text: String(c.cost) }));     // the same place on every frame
+  }
   if (!strat) {
     const stat = (x, yy, v) => el("div", { class: "fStat", style: `left:${x}px;top:${yy}px`, text: String(v ?? 0) });
     f.append(stat(91, 832, c.melee), stat(162, 896, c.ranged), stat(558, 886, c.health));
-    if (c.armour) f.append(el("div", { class: "fArmour", style: "left:606px;top:788px", text: String(c.armour) }));
+    if (c.armour) {
+      const ico = faceIcon("armour", "armour"); if (ico) f.append(ico);
+      f.append(el("div", { class: "fArmour" + (ico ? " onIcon" : ""), style: "left:606px;top:788px", text: String(c.armour) }));
+    }
   }
   const gem = { Common: "#cfe4ea", Rare: "#35c35a", Epic: "#9b4fd8", Legendary: "#f0a030" }[c.rarity];     // Rare is green in the game
-  if (gem) f.append(el("div", { class: "fGem", style: `left:342px;top:922px;background:${gem}` }));
+  const gemIcon = TIERS[c.rarity] ? faceIcon("rarity-" + TIERS[c.rarity], "rarity") : null;
+  if (gemIcon) f.append(gemIcon); else if (gem) f.append(el("div", { class: "fGem", style: `left:342px;top:922px;background:${gem}` }));
   box.append(f);
   return box;
 }
@@ -2981,6 +3015,7 @@ async function laUse(blob, remember) {
   localArt.blob = blob; localArt.entries = entries;
   try { localArt.info = JSON.parse(await (await laRead("export.json")).text()); } catch (e) { localArt.info = {}; }
   await ltLoad();
+  await laIcons();
   if (remember) { try { await laStore("put", blob); } catch (e) { say(T("profile.artNotKept", "The card art is shown, but this browser would not keep it: pick the file again next time."), "info"); } }
   laShow();
 }
