@@ -195,20 +195,27 @@
                 -webkit-mask: center / 100% 100% no-repeat; mask: center / 100% 100% no-repeat; }
   .face .fShade { left: 51px; width: 584px; top: 430px; height: 525px; background: linear-gradient(transparent, #000c 30%, #000e 60%, #000f); }
   .face .fFrame { left: 0; top: 0; width: 684px; height: 960px; }
-  .face .fBlock { left: 116px; width: 452px; display: flex; flex-direction: column; align-items: center; text-align: center; }
-  .face .fName { color: #f6f0e2; font: 400 42px/1.1 Georgia, "Times New Roman", serif; text-shadow: 0 2px 5px #000, 0 0 2px #000; }
-  .face .fFaction { color: #f0a25c; font: 500 24px/1.3 system-ui, sans-serif; text-shadow: 0 1px 3px #000; margin-bottom: 12px; }
-  .face .fText { color: #f2eee6; font: 25px/1.3 system-ui, sans-serif; white-space: pre-wrap; text-shadow: 0 1px 3px #000; }
-  .face .fText b { color: #fff; font-weight: 700; }
-  .face .fUnit { left: 112px; width: 460px; top: 806px; text-align: center; color: #f0a25c; font: 500 25px/1 system-ui, sans-serif; text-shadow: 0 1px 3px #000; }
-  .face .fCost { width: 112px; height: 112px; margin: -56px 0 0 -56px; display: grid; place-items: center; color: #fff; font: 600 62px/1 system-ui, sans-serif;
+  /* sizes and places measured on the art guide's official cards (2026-12-14): the game writes the text in a condensed
+     sans-serif (no web font is loaded: Roboto Condensed on Android, Bahnschrift on Windows, Arial Narrow ...) */
+  .face { --cond: "Roboto Condensed", "Bahnschrift", "Arial Narrow", "Liberation Sans Narrow", "sans-serif-condensed", sans-serif; }
+  .face .fBlock { left: 126px; width: 432px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+  .face .fName { color: #f6f0e2; font: 400 48px/1.1 Georgia, "Times New Roman", serif; text-shadow: 0 2px 5px #000, 0 0 2px #000; }
+  .face .fFaction { color: #f0a25c; font: 400 41px/1.05 var(--cond); font-stretch: condensed; text-shadow: 0 1px 3px #000; margin-bottom: 22px; }
+  .face .fBlock.strat .fText { line-height: 1.1; }
+  .face .fText { color: #ece8df; font: 400 46px/1.04 var(--cond); font-stretch: condensed; white-space: pre-wrap; text-shadow: 0 1px 3px #000; }
+  .face .fText b { color: #fff; font-weight: inherit; }     /* the game marks a keyword with its icon, not bold */
+  .face .fText .kw { white-space: nowrap; }
+  .face .fText .kwIcon { display: inline-block; width: .82em; height: .82em; margin: 0 .1em -.1em 0; border-radius: 50%;
+                         background: radial-gradient(circle at 40% 35%, #c9d3d8, #6c7a82 70%); box-shadow: 0 0 2px #000; }
+  .face .fUnit { left: 112px; width: 460px; top: 832px; text-align: center; color: #f0a25c; font: 400 43px/1 var(--cond); font-stretch: condensed; text-shadow: 0 1px 3px #000; }
+  .face .fCost { width: 112px; height: 112px; margin: -56px 0 0 -56px; display: grid; place-items: center; color: #fff; font: 500 82px/1 var(--cond); font-stretch: condensed;
                  text-shadow: 0 2px 4px #000; background: #b9c4cc; clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); }
   .face .fCost::before { content: ""; position: absolute; inset: 7px; z-index: -1; background: radial-gradient(circle at 45% 35%, #2a8fd8, #0d3d73 60%, #071d3a);
                  clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); }
   .face .fCost { isolation: isolate; }
-  .face .fStat { width: 96px; height: 96px; margin: -48px 0 0 -48px; display: grid; place-items: center; color: #fff;
-                 font: 600 52px/1 system-ui, sans-serif; text-shadow: 0 0 4px #000, 0 2px 3px #000; }
-  .face .fArmour { width: 76px; height: 86px; margin: -43px 0 0 -38px; display: grid; place-items: center; color: #fff; font: 600 44px/1 system-ui, sans-serif;
+  .face .fStat { width: 110px; height: 96px; margin: -48px 0 0 -55px; display: grid; place-items: center; color: #fff;
+                 font: 500 80px/1 var(--cond); font-stretch: condensed; text-shadow: 0 0 4px #000, 0 2px 3px #000; }
+  .face .fArmour { width: 76px; height: 86px; margin: -43px 0 0 -38px; display: grid; place-items: center; color: #fff; font: 500 66px/1 var(--cond); font-stretch: condensed;
                    background: linear-gradient(#2b3a46, #121a21); border: 0; clip-path: polygon(50% 0, 100% 14%, 92% 62%, 50% 100%, 8% 62%, 0 14%); text-shadow: 0 1px 3px #000; }
   .face .fGem { width: 34px; height: 34px; margin: -17px 0 0 -17px; transform: rotate(45deg); border: 3px solid #d8dde2; box-shadow: 0 0 8px #0008; }
   .cv { display: grid; grid-template-columns: minmax(220px, 320px) minmax(0, 1fr); gap: 16px; align-items: start; }
@@ -2837,9 +2844,11 @@ async function showExamples(keyword) {
    The faction frames and the card art (both from the player's own export, see "local card art" below) are the game's 1024 x 1024 textures; the card itself is the 684 x 960 middle, which is the box drawn
    here. Positions are in those texture pixels. */
 const TIERS = { Common: 1, Rare: 2, Epic: 3, Legendary: 4 };
-function richText(box, text) {                  // **Keyword** -> bold, as the game shows keywords
+function richText(box, text, icons) {           // **Keyword** -> bold, as the game shows keywords
   String(text || "").split(/(\*\*[^*]+\*\*)/).forEach(part => {
-    if (/^\*\*[^*]+\*\*$/.test(part)) box.append(el("b", { text: part.slice(2, -2) })); else if (part) box.append(document.createTextNode(part));
+    if (!/^\*\*[^*]+\*\*$/.test(part)) { if (part) box.append(document.createTextNode(part)); return; }
+    // on a card face the game puts the keyword's icon in front of it; a plain badge holds its place so the text wraps alike
+    box.append(icons ? el("span", { class: "kw" }, el("i", { class: "kwIcon" }), el("b", { text: part.slice(2, -2) })) : el("b", { text: part.slice(2, -2) }));
   });
 }
 function cardFace(c, artUrl, width, maskUrl, frameUrl) {
@@ -2863,24 +2872,27 @@ function cardFace(c, artUrl, width, maskUrl, frameUrl) {
     pop.style.backgroundImage = `url("${artUrl}")`; pop.style.webkitMaskImage = pop.style.maskImage = `url("${maskUrl}")`;
     f.append(pop);
   }
-  const text = el("div", { class: "fText" }); richText(text, c.text);
+  const text = el("div", { class: "fText" }); richText(text, c.text, true);
   const len = String(c.text || "").length;
-  text.style.fontSize = (len > 200 ? 20 : len > 140 ? 23 : len > 90 ? 25 : 28) + "px";
-  const block = el("div", { class: "fBlock" }, el("div", { class: "fName", text: c.name || "" }),
-    el("div", { class: "fFaction", text: lab(schema.armies, c.army) }), text);
-  // official layout: a unit's name and text sit just above its unit type; a stratagem's start at the top of the text box
-  if (strat) block.style.top = "568px"; else block.style.bottom = "168px";
-  if (!strat) { const nm = block.firstChild; if (len > 150) nm.style.fontSize = "36px"; }
+  // the game shrinks long text to fit; its own cards hold about 100 characters at full size (stratagems a little smaller)
+  text.style.fontSize = ((strat ? 37 : 46) * (len > 220 ? 0.7 : len > 170 ? 0.78 : len > 130 ? 0.86 : len > 100 ? 0.93 : 1)) + "px";
+  // a warlord shows no faction line: its text follows the name
+  const block = el("div", { class: "fBlock" + (strat ? " strat" : "") }, el("div", { class: "fName", text: c.name || "" }),
+    c.kind === "hero" ? null : el("div", { class: "fFaction", text: lab(schema.armies, c.army) }), text);
+  // official layout: a unit's name and text grow upwards from just above its unit type; a stratagem's start at the top
+  // of the text box (measured on the art guide's examples)
+  if (strat) { block.style.top = "598px"; block.style.left = "114px"; block.style.width = "456px"; } else block.style.bottom = "149px";
+  if (!strat) { const nm = block.firstChild; if (len > 150) nm.style.fontSize = "42px"; }
   f.append(block);
   if (!strat) f.append(el("div", { class: "fUnit", text: c.kind === "hero" ? kindName("hero") : c.keyword && c.keyword !== "none" ? lab(schema.keywords, c.keyword) : "" }));
   if (c.kind !== "hero" && c.cost != null && c.cost >= 0)
-    f.append(el("div", { class: "fCost", style: strat ? "left:559px;top:266px" : "left:572px;top:284px", text: String(c.cost) }));
+    f.append(el("div", { class: "fCost", style: "left:572px;top:285px", text: String(c.cost) }));     // the same place on every frame
   if (!strat) {
     const stat = (x, yy, v) => el("div", { class: "fStat", style: `left:${x}px;top:${yy}px`, text: String(v ?? 0) });
-    f.append(stat(88, 827, c.melee), stat(161, 894, c.ranged), stat(563, 879, c.health));
-    if (c.armour) f.append(el("div", { class: "fArmour", style: "left:608px;top:791px", text: String(c.armour) }));
+    f.append(stat(91, 832, c.melee), stat(162, 896, c.ranged), stat(558, 886, c.health));
+    if (c.armour) f.append(el("div", { class: "fArmour", style: "left:606px;top:788px", text: String(c.armour) }));
   }
-  const gem = { Common: "#cfe4ea", Rare: "#3f8fe0", Epic: "#9b4fd8", Legendary: "#f0a030" }[c.rarity];
+  const gem = { Common: "#cfe4ea", Rare: "#35c35a", Epic: "#9b4fd8", Legendary: "#f0a030" }[c.rarity];     // Rare is green in the game
   if (gem) f.append(el("div", { class: "fGem", style: `left:342px;top:922px;background:${gem}` }));
   box.append(f);
   return box;
