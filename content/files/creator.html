@@ -193,7 +193,9 @@
   .face .fArt.strat { left: 96px; top: 98px; width: 498px; height: 498px; clip-path: inset(0 18px 45px 11px); }
   .face .fPop { left: -180px; top: -21px; width: 1040px; height: 1040px; background: center / 100% 100% no-repeat;
                 -webkit-mask: center / 100% 100% no-repeat; mask: center / 100% 100% no-repeat; }
-  .face .fShade { left: 51px; width: 584px; top: 430px; height: 525px; background: linear-gradient(transparent, #000a 30%, #000c 60%, #000e); }
+  .face .fShade { background: #000a; border-radius: 60px; filter: blur(22px); }     /* placed by cardFace (spec: black at 65 %, 9-sliced soft panel) */
+  .face .fNameBox { display: flex; align-items: center; justify-content: center; white-space: nowrap; }
+  .face .fTextAbs { display: flex; align-items: center; justify-content: center; text-align: center; overflow: hidden; }
   .face .fFrame { left: 0; top: 0; width: 684px; height: 960px; }
   /* sizes and places measured on the art guide's official cards (2026-12-14): the game writes the text in a condensed
      sans-serif (no web font is loaded: Roboto Condensed on Android, Bahnschrift on Windows, Arial Narrow ...) */
@@ -2608,9 +2610,11 @@ function drawArtPreview() {
     const face = document.querySelector("#pvFace .face");
     if (face && mask && unit) {                    // an official unit's pop-out, over the frame
       const pop = el("div", { class: "fPop" }); pop.style.backgroundImage = `url("${url}")`; pop.style.webkitMaskImage = pop.style.maskImage = `url("${mask}")`;
-      placeUnitArt(pop, FACE_VIEWS[face.classList.contains("hand") ? "hand" : "zoom"], false);
+      const V = FACE_VIEWS[face.classList.contains("hand") ? "hand" : "zoom"];
+      placeUnitArt(pop, V, false);
       if (luminance) pop.style.maskMode = "luminance";        // an uploaded mask is black and white, not see-through
-      const fr = face.querySelector(".fFrame"); if (fr) fr.after(pop); else face.append(pop);
+      // behind the frame in hand, over it when zoomed (see cardFace)
+      const fr = face.querySelector(".fFrame"); if (fr) { if (V.over) fr.after(pop); else face.querySelector(".fShade").before(pop); } else face.append(pop);
     }
     box.classList.add("has");
     box.style.backgroundImage = `url(${url})`;
@@ -2873,29 +2877,13 @@ const TIERS = { Common: 1, Rare: 2, Epic: 3, Legendary: 4 };
 // The game's own icons, when the player's export has them (card-icons/... in card-art-export.zip; see
 // claude/card-icons-export.md). Without them the card face draws its own stand-ins. Places are where the game draws
 // each one on a 684 x 960 card (export.json "icons" when the export gives them, else measured on official cards).
-const ICON_PLACE = { energy: { x: 572, y: 285, w: 142, h: 142 }, armour: { x: 606, y: 789, w: 100, h: 112 }, rarity: { x: 342, y: 920, w: 88, h: 88 } };
-// a unit's art square placed for a view; cut to the frame's window (the pop-out copy is not cut: its mask decides)
-function placeUnitArt(node, V, cut, win) {
-  const [l, t, size] = V.art, w = win || ART_WIN;
-  Object.assign(node.style, { left: l + "px", top: t + "px", width: size + "px", height: size + "px" });
-  if (cut) node.style.clipPath = `inset(${w[1] - t}px ${l + size - w[2]}px ${t + size - w[3]}px ${w[0] - l}px)`;
-}
-// Where a frame picture's border begins (684 x 960, transparent around it): from each edge inwards to the first solid
-// pixel, so the art reaches under the whole border and never past it. Cached per picture; null if it cannot be read.
-const frameWins = new Map();
-function frameWindow(img) {
-  if (frameWins.has(img.src)) return frameWins.get(img.src);
-  let w = null;
-  try {
-    const cv = document.createElement("canvas"); cv.width = 684; cv.height = 960;
-    const g = cv.getContext("2d", { willReadFrequently: true }); g.drawImage(img, 0, 0, 684, 960);
-    const a = (x, y) => g.getImageData(x, y, 1, 1).data[3] > 200;
-    const walk = (x, y, dx, dy) => { while (x > 0 && x < 683 && y > 0 && y < 959 && !a(x, y)) { x += dx; y += dy; } return dx ? x : y; };
-    const l = walk(1, 500, 1, 0), r = walk(682, 500, -1, 0), t = walk(250, 1, 0, 1), b = walk(250, 958, 0, -1);
-    if (r - l > 300 && b - t > 500) w = [l + 2, t + 2, r - 2, b - 2];
-  } catch (e) { }
-  frameWins.set(img.src, w);
-  return w;
+const ICON_PLACE = { energy: { x: 572, y: 285, w: 128, h: 126 }, armour: { x: 606, y: 789, w: 91, h: 112 }, rarity: { x: 342, y: 920, w: 74, h: 67 } };
+// A unit's art rect for a view, and (cut) its opaque window: inside the window the art is solid, outside it only the
+// figure shows (the art's own transparency = the export's mask). From claude/card-render-spec.md section 3.
+function placeUnitArt(node, V, cut) {
+  const [cx, cy, w, h] = V.art, l = cx - w / 2, t = cy - h / 2;
+  Object.assign(node.style, { left: l + "px", top: t + "px", width: w + "px", height: h + "px" });
+  if (cut) { const b = V.clamp; node.style.clipPath = `inset(${b[1] - t}px ${l + w - b[2]}px ${t + h - b[3]}px ${b[0] - l}px)`; }
 }
 function faceIcon(name, place, centre) {
   const url = laCached("card-icons/" + name + ".png");
@@ -2926,15 +2914,22 @@ function richText(box, text, icons) {           // **Keyword** -> bold, as the g
     box.append(icons ? el("span", { class: "kw" }, kwIcon(part.slice(2, -2)), el("b", { text: part.slice(2, -2) })) : el("b", { text: part.slice(2, -2) }));
   });
 }
-// Where the game draws a unit card's parts, in the frame's 684 x 960 units, measured on the owner's screenshots of
-// Terminator Champion (BL29, game 1.35, 2026-12-16) with the same card's frame and art from his export:
-//  zoom: the zoomed-in card (Collection, a card picked) - the art larger, popping out through its mask;
-//  hand: the card in hand, on the battlefield or unpicked in the deck editor - the art smaller and lower, filling the
-//        window, and the rules text half as large again; everything else sits where it does zoomed in.
-// art = [left, top, size] of the 1024 x 1024 art square, cut to the frame's window; text = rules text size multiplier.
-const FACE_ZOOM = { art: [-189, -51, 1066], name: 551, unit: 843, energy: [579, 263], armour: [617, 783], melee: [91, 826], ranged: [160, 884], health: [570, 884], gem: [342, 916], text: 1, nameSize: 48 };
-const FACE_VIEWS = { zoom: FACE_ZOOM, hand: Object.assign({}, FACE_ZOOM, { art: [-80, 61, 848], text: 1.5, nameSize: 51, unitSize: 54 }) };
-const ART_WIN = [51, 38, 635, 955];
+// Where the game draws a unit card's parts, in the frame's 684 x 960 pixels. From claude/card-render-spec.md (the
+// game's CardUI prefab, CardImageController, the Card ImageUI shader; game 1.35), checked against the owner's screenshots
+// of Terminator Champion (BL29) in both views:
+//  zoom: the card picked in the game - the art 27 % larger, and the figure drawn over the frame (the frame is cut away
+//        wherever the art is solid); hand: in hand, on the battlefield, unpicked in the deck editor - the figure stays
+//        behind the frame. art = [centre x, centre y, w, h]; clamp = the window where the art is solid.
+// Badge centres are the site's own measurements (their art is not centred in the sprite); text sizes from the screenshots
+// (the in-hand card's short rules text was 1.5x the zoomed one's; both shrink to fit their box).
+const FACE_ZOOM = { art: [342, 481, 1059, 1069], clamp: [77, 64, 607, 909], over: true, name: 551, unit: 842, nameSize: 48, textMax: 49, unitSize: 43,
+  energy: [579, 263], cost: [578, 267], armour: [615, 783], melee: [87, 833], ranged: [160, 897], health: [566, 885], gem: [342, 917] };
+const FACE_VIEWS = { zoom: FACE_ZOOM, hand: Object.assign({}, FACE_ZOOM, { art: [342, 481, 834, 842], clamp: [75, 60, 601, 902], over: false, nameSize: 51, textMax: 73, unitSize: 54 }) };
+// The game shrinks text to fit its box; the box is laid out once the card is on the page.
+function fitFaceText(node, maxW, maxH) {
+  let size = parseFloat(node.style.fontSize) || 40;
+  for (let i = 0; i < 30 && size > 14 && (node.scrollWidth > maxW + 1 || node.scrollHeight > maxH + 1); i++) { size *= 0.95; node.style.fontSize = size + "px"; }
+}
 function cardFace(c, artUrl, width, maskUrl, frameUrl) {
   const strat = c.kind === "tactic";
   const view = c.view === "hand" ? "hand" : "zoom", V = FACE_VIEWS[view];
@@ -2944,38 +2939,43 @@ function cardFace(c, artUrl, width, maskUrl, frameUrl) {
   const f = el("div", { class: "face " + view, style: `transform:scale(${width / 684})` });
   const art = el("div", { class: "fArt " + (strat ? "strat" : "unit") }); if (artUrl) art.style.backgroundImage = `url("${artUrl}")`;
   if (!strat) placeUnitArt(art, V, true);
+  const hasText = !!String(c.text || "").trim();
   // frameUrl: a picture (from the player's own card art export); none = no frame picture (outline only).
   // The server does not hand out the game's frames or art.
   const src = frameUrl || null;
   const img = src ? el("img", { class: "fFrame", alt: "", src }) : null;
   if (img) img.onerror = () => { img.remove(); f.classList.add("noFrame"); }; else f.classList.add("noFrame");
-  // a unit's art is cut to this frame's own window (each faction's border sits a little differently)
-  if (img && !strat) { const fit = () => { const w = frameWindow(img); if (w) { placeUnitArt(art, V, true, w); } }; if (img.complete) fit(); else img.addEventListener("load", fit); }
   f.append(el("div", { class: "fBack" }), art);
-  if (!strat) f.append(el("div", { class: "fShade" }));
+  // the figure outside the art's window: the same picture through its mask (the art's own transparency); behind the frame
+  // in hand, over it when zoomed (where the game cuts the frame away)
+  const pop = !strat && artUrl && maskUrl ? el("div", { class: "fPop" }) : null;
+  if (pop) { pop.style.backgroundImage = `url("${artUrl}")`; pop.style.webkitMaskImage = pop.style.maskImage = `url("${maskUrl}")`; placeUnitArt(pop, V, false); }
+  if (pop && !V.over) f.append(pop);
+  // the dark panel behind a unit's text (black at 65 %, soft edges): larger with rules text, lower without
+  if (!strat) f.append(el("div", { class: "fShade", style: hasText ? "left:72px;top:431px;width:540px;height:475px" : "left:60px;top:634px;width:564px;height:294px" }));
   if (img) f.append(img);
-  // parts of a unit's art drawn over the frame: the same picture through its pop-out mask
-  if (!strat && artUrl && maskUrl) {
-    const pop = el("div", { class: "fPop" });
-    pop.style.backgroundImage = `url("${artUrl}")`; pop.style.webkitMaskImage = pop.style.maskImage = `url("${maskUrl}")`;
-    placeUnitArt(pop, V, false); f.append(pop);
-  }
+  if (pop && V.over) f.append(pop);
   const text = el("div", { class: "fText" }); richText(text, c.text, true);
   const len = String(c.text || "").length;
   // the game shrinks long text to fit; its own cards hold about 100 characters at full size (stratagems a little smaller)
-  text.style.fontSize = ((strat ? 40 : 49 * V.text) * (len > 220 ? 0.7 : len > 170 ? 0.78 : len > 130 ? 0.86 : len > 100 ? 0.93 : 1)) + "px";
-  // the game (1.35) shows no faction line. A unit's name sits at a fixed height and its text is centred between the name
-  // and the unit type, growing upwards when long; a stratagem's start at the top of its text box (art guide's examples).
-  const block = el("div", { class: "fBlock" + (strat ? " strat" : ""), style: strat ? "" : `font-size:${V.nameSize}px` }, el("div", { class: "fName", text: c.name || "" }), el("div", { class: "fTextBox" }, text));
-  if (strat) { block.style.top = "598px"; block.style.left = "114px"; block.style.width = "456px"; }
-  else { block.style.bottom = (960 - V.unit + 18) + "px"; block.style.minHeight = (V.unit - 18 - V.name + 30) + "px"; }
-  if (!strat) { const nm = block.firstChild; if (len > 150) nm.style.fontSize = "0.88em"; }
-  f.append(block);
-  if (!strat) f.append(el("div", { class: "fUnit", style: `top:${V.unit}px` + (V.unitSize ? `;font-size:${V.unitSize}px` : ""), text: c.kind === "hero" ? kindName("hero") : c.keyword && c.keyword !== "none" ? lab(schema.keywords, c.keyword) : "" }));
+  text.style.fontSize = (strat ? 40 * (len > 220 ? 0.7 : len > 170 ? 0.78 : len > 130 ? 0.86 : len > 100 ? 0.93 : 1) : V.textMax) + "px";
+  // the game (1.35) shows no faction line
+  if (strat) {          // a stratagem's name and text start at the top of its text box (art guide's examples)
+    const block = el("div", { class: "fBlock strat" }, el("div", { class: "fName", text: c.name || "" }), el("div", { class: "fTextBox" }, text));
+    block.style.top = "598px"; block.style.left = "114px"; block.style.width = "456px"; f.append(block);
+  } else {              // a unit: name box 485 x 91 at (342, 551), or (342, 705) without rules text; rules text box 463 x 233 at (348, 705)
+    const ny = hasText ? V.name : 705;
+    const name = el("div", { class: "fName fNameBox", style: `left:${342 - 242}px;top:${ny - 45}px;width:485px;height:91px;font-size:${V.nameSize}px`, text: c.name || "" });
+    const tbox = el("div", { class: "fTextBox fTextAbs", style: "left:117px;top:589px;width:463px;height:233px" }, text);
+    f.append(name); if (hasText) f.append(tbox);
+    setTimeout(() => { if (!box.isConnected) return; fitFaceText(name.firstChild ? name : name, 485, 91); if (hasText) fitFaceText(text, 463, 233); }, 0);
+  }
+  if (!strat) f.append(el("div", { class: "fUnit", style: `top:${V.unit}px;font-size:${V.unitSize}px`, text: c.kind === "hero" ? kindName("hero") : c.keyword && c.keyword !== "none" ? lab(schema.keywords, c.keyword) : "" }));
   if (c.kind !== "hero" && c.cost != null && c.cost >= 0) {
     const at = strat ? [572, 285] : V.energy;      // stratagems: measured on the art guide's examples
     const ico = faceIcon("energy", "energy", at); if (ico) f.append(ico);
-    f.append(el("div", { class: "fCost" + (ico ? " onIcon" : ""), style: `left:${at[0]}px;top:${at[1]}px`, text: String(c.cost) }));
+    const nat = strat ? at : V.cost;
+    f.append(el("div", { class: "fCost" + (ico ? " onIcon" : ""), style: `left:${nat[0]}px;top:${nat[1]}px`, text: String(c.cost) }));
   }
   if (!strat) {
     const stat = (x, yy, v) => el("div", { class: "fStat", style: `left:${x}px;top:${yy}px`, text: String(v ?? 0) });
