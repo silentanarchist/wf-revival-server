@@ -3016,6 +3016,8 @@ async function laUse(blob, remember) {
   try { localArt.info = JSON.parse(await (await laRead("export.json")).text()); } catch (e) { localArt.info = {}; }
   await ltLoad();
   await laIcons();
+  ltApply();                                   // the card faces again, now with the export's icons
+  if (schema) try { preview(); } catch (e) { }
   if (remember) { try { await laStore("put", blob); } catch (e) { say(T("profile.artNotKept", "The card art is shown, but this browser would not keep it: pick the file again next time."), "info"); } }
   laShow();
 }
