@@ -224,10 +224,10 @@
                  font: 500 80px/1 var(--cond); font-stretch: condensed; text-shadow: 0 0 4px #000, 0 2px 3px #000; }
   .face .fArmour { width: 76px; height: 86px; margin: -43px 0 0 -38px; display: grid; place-items: center; color: #fff; font: 500 66px/1 var(--cond); font-stretch: condensed;
                    background: linear-gradient(#2b3a46, #121a21); border: 0; clip-path: polygon(50% 0, 100% 14%, 92% 62%, 50% 100%, 8% 62%, 0 14%); text-shadow: 0 1px 3px #000; }
-  .face .fIcon { object-fit: contain; }
+  .face .fIcon { object-fit: fill; }
   .face .fCost.onIcon, .face .fArmour.onIcon { background: none; clip-path: none; }
   .face .fCost.onIcon::before { display: none; }
-  .face .fText img.kwIcon { background: none; box-shadow: none; border-radius: 0; object-fit: contain; }
+  .face .fText img.kwIcon { background: none; box-shadow: none; border-radius: 0; object-fit: contain; width: 1.1em; height: 1.1em; margin: 0 .12em -.2em 0; }
   .face .fGem { width: 34px; height: 34px; margin: -17px 0 0 -17px; transform: rotate(45deg); border: 3px solid #d8dde2; box-shadow: 0 0 8px #0008; }
   .cv { display: grid; grid-template-columns: minmax(220px, 320px) minmax(0, 1fr); gap: 16px; align-items: start; }
   .cvList { max-height: 75vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: #13151a; }
@@ -2858,11 +2858,13 @@ const TIERS = { Common: 1, Rare: 2, Epic: 3, Legendary: 4 };
 // The game's own icons, when the player's export has them (card-icons/... in card-art-export.zip; see
 // claude/card-icons-export.md). Without them the card face draws its own stand-ins. Places are where the game draws
 // each one on a 684 x 960 card (export.json "icons" when the export gives them, else measured on official cards).
-const ICON_PLACE = { energy: { x: 572, y: 285, w: 128, h: 128 }, armour: { x: 606, y: 788, w: 92, h: 104 }, rarity: { x: 342, y: 918, w: 70, h: 70 } };
+const ICON_PLACE = { energy: { x: 572, y: 285, w: 128, h: 128 }, armour: { x: 606, y: 789, w: 100, h: 112 }, rarity: { x: 342, y: 920, w: 74, h: 74 } };
 function faceIcon(name, place) {
   const url = laCached("card-icons/" + name + ".png");
   if (!url) return null;
-  const p = Object.assign({}, ICON_PLACE[place], ((localArt.info || {}).icons || {})[name] || ((localArt.info || {}).icons || {})[place]);
+  // export.json's own "icons" places are not used: mod 0.15.38 writes them off-centre and its pictures squashed
+  // (energy 268 x 181, gems 118 x 73), so each picture is drawn into the box measured on official cards instead
+  const p = ICON_PLACE[place];
   return el("img", { class: "fIcon", alt: "", src: url, style: `left:${p.x - p.w / 2}px;top:${p.y - p.h / 2}px;width:${p.w}px;height:${p.h}px` });
 }
 // A keyword's icon in rules text: its name (English or the game's word) -> the keyword's id -> card-icons/keyword-<id>.png.
