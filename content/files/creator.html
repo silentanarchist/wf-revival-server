@@ -70,7 +70,7 @@
   main { padding: 20px; max-width: 1280px; margin: 0 auto; }
   footer.site { max-width: 1280px; margin: 0 auto; padding: 16px 20px 28px; border-top: 1px solid var(--line, #333); color: var(--dim); font-size: 12px; line-height: 1.5; }
   footer.site p { margin: 0 0 6px; } footer.site a { color: var(--accent2); }
-  .cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 20px; align-items: start; }
   @media (max-width: 900px) { .cols { grid-template-columns: 1fr; } }
   section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin-bottom: 16px; }
   section > h2 { margin: 0 0 10px; font: 600 14px/1 Georgia, serif; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
@@ -181,6 +181,10 @@
                background: repeating-conic-gradient(#2a2e36 0% 25%, #1f2228 0% 50%) 0 0 / 24px 24px; }
   .card .art.has { background-repeat: no-repeat; color: transparent; }
   /* a card drawn like the game: the frame and art are 1024 x 1024 textures; the card is the 684 x 960 middle */
+  /* the editor's preview: a zoomed figure may reach past the card (through its mask) into the panel's margins, cut off at
+     the panel's edges so it never covers the form */
+  #pvFace { margin: 0 -16px; padding: 30px 0 6px; overflow: hidden; }
+  #pvFace .faceBox { overflow: visible; }
   .faceBox { --w: 300px; width: var(--w); height: calc(var(--w) * 960 / 684); position: relative; overflow: hidden; margin: 0 auto 12px; flex: none; }
   .face { position: absolute; left: 0; top: 0; width: 684px; height: 960px; transform-origin: 0 0; }
   .face > * { position: absolute; }
@@ -190,7 +194,7 @@
   .face .fBack { left: 51px; top: 38px; width: 584px; height: 917px; background: #0b0c0f; }
   .face .fArt { background: center / 100% 100% no-repeat; }
   .face .fArt.unit { left: -189px; top: -51px; width: 1066px; height: 1066px; }     /* placed per view by placeUnitArt */
-  .face .fArt.strat { left: 96px; top: 98px; width: 498px; height: 498px; clip-path: inset(0 18px 45px 11px); }
+  .face .fArt.strat { left: 88px; top: 71px; width: 508px; height: 514px; }     /* spec: 508 x 514 centred (342, 328); checked on Shock Troops */
   .face .fPop { left: -180px; top: -21px; width: 1040px; height: 1040px; background: center / 100% 100% no-repeat;
                 -webkit-mask: center / 100% 100% no-repeat; mask: center / 100% 100% no-repeat; }
   .face .fShade { background: #000a; border-radius: 60px; filter: blur(22px); }     /* placed by cardFace (spec: black at 65 %, 9-sliced soft panel) */
@@ -2611,7 +2615,7 @@ function drawArtPreview() {
     if (face && mask && unit) {                    // an official unit's pop-out, over the frame
       const pop = el("div", { class: "fPop" }); pop.style.backgroundImage = `url("${url}")`; pop.style.webkitMaskImage = pop.style.maskImage = `url("${mask}")`;
       const V = FACE_VIEWS[face.classList.contains("hand") ? "hand" : "zoom"];
-      placeUnitArt(pop, V, false);
+      placeUnitArt(pop, V, false); popToCard(pop, V);
       if (luminance) pop.style.maskMode = "luminance";        // an uploaded mask is black and white, not see-through
       // behind the frame in hand, over it when zoomed (see cardFace)
       const fr = face.querySelector(".fFrame"); if (fr) { if (V.over) fr.after(pop); else face.querySelector(".fShade").before(pop); } else face.append(pop);
@@ -2925,6 +2929,12 @@ function richText(box, text, icons) {           // **Keyword** -> bold, as the g
 const FACE_ZOOM = { art: [342, 481, 1059, 1069], clamp: [77, 64, 607, 909], over: true, name: 551, unit: 842, nameSize: 48, textMax: 49, unitSize: 43,
   energy: [579, 263], cost: [578, 267], armour: [615, 783], melee: [87, 833], ranged: [160, 897], health: [566, 885], gem: [342, 917] };
 const FACE_VIEWS = { zoom: FACE_ZOOM, hand: Object.assign({}, FACE_ZOOM, { art: [342, 481, 834, 842], clamp: [75, 60, 601, 902], over: false, nameSize: 51, textMax: 73, unitSize: 54 }) };
+// In hand the figure stays inside the card; zoomed in it may reach past it (the preview leaves room for that).
+function popToCard(node, V) {
+  if (V.over) return;
+  const [cx, cy, w, h] = V.art, l = cx - w / 2, t = cy - h / 2;
+  node.style.clipPath = `inset(${Math.max(0, -t)}px ${Math.max(0, l + w - 684)}px ${Math.max(0, t + h - 960)}px ${Math.max(0, -l)}px)`;
+}
 // The game shrinks text to fit its box; the box is laid out once the card is on the page.
 function fitFaceText(node, maxW, maxH) {
   let size = parseFloat(node.style.fontSize) || 40;
@@ -2945,11 +2955,15 @@ function cardFace(c, artUrl, width, maskUrl, frameUrl) {
   const src = frameUrl || null;
   const img = src ? el("img", { class: "fFrame", alt: "", src }) : null;
   if (img) img.onerror = () => { img.remove(); f.classList.add("noFrame"); }; else f.classList.add("noFrame");
-  f.append(el("div", { class: "fBack" }), art);
+  // the dark backing (for a card without art) covers only the art's solid window, so nothing shows at the frame's corners
+  const back = el("div", { class: "fBack" });
+  if (!strat) Object.assign(back.style, { left: V.clamp[0] + "px", top: V.clamp[1] + "px", width: V.clamp[2] - V.clamp[0] + "px", height: V.clamp[3] - V.clamp[1] + "px" });
+  else Object.assign(back.style, { left: "88px", top: "71px", width: "508px", height: "514px" });
+  f.append(back, art);
   // the figure outside the art's window: the same picture through its mask (the art's own transparency); behind the frame
   // in hand, over it when zoomed (where the game cuts the frame away)
   const pop = !strat && artUrl && maskUrl ? el("div", { class: "fPop" }) : null;
-  if (pop) { pop.style.backgroundImage = `url("${artUrl}")`; pop.style.webkitMaskImage = pop.style.maskImage = `url("${maskUrl}")`; placeUnitArt(pop, V, false); }
+  if (pop) { pop.style.backgroundImage = `url("${artUrl}")`; pop.style.webkitMaskImage = pop.style.maskImage = `url("${maskUrl}")`; placeUnitArt(pop, V, false); popToCard(pop, V); }
   if (pop && !V.over) f.append(pop);
   // the dark panel behind a unit's text (black at 65 %, soft edges): larger with rules text, lower without
   if (!strat) f.append(el("div", { class: "fShade", style: hasText ? "left:72px;top:431px;width:540px;height:475px" : "left:60px;top:634px;width:564px;height:294px" }));
@@ -2958,11 +2972,13 @@ function cardFace(c, artUrl, width, maskUrl, frameUrl) {
   const text = el("div", { class: "fText" }); richText(text, c.text, true);
   const len = String(c.text || "").length;
   // the game shrinks long text to fit; its own cards hold about 100 characters at full size (stratagems a little smaller)
-  text.style.fontSize = (strat ? 40 * (len > 220 ? 0.7 : len > 170 ? 0.78 : len > 130 ? 0.86 : len > 100 ? 0.93 : 1) : V.textMax) + "px";
+  text.style.fontSize = (strat ? 54 : V.textMax) + "px";
   // the game (1.35) shows no faction line
-  if (strat) {          // a stratagem's name and text start at the top of its text box (art guide's examples)
-    const block = el("div", { class: "fBlock strat" }, el("div", { class: "fName", text: c.name || "" }), el("div", { class: "fTextBox" }, text));
-    block.style.top = "598px"; block.style.left = "114px"; block.style.width = "456px"; f.append(block);
+  if (strat) {          // a stratagem (spec, checked on Shock Troops): name 478 x 81 at (342, 610), rules text 485 x 242 at (342, 760)
+    const name = el("div", { class: "fName fNameBox", style: "left:103px;top:570px;width:478px;height:81px;font-size:55px", text: c.name || "" });
+    const tbox = el("div", { class: "fTextBox fTextAbs", style: "left:100px;top:639px;width:485px;height:242px" }, text);
+    f.append(name, tbox);
+    setTimeout(() => { if (!box.isConnected) return; fitFaceText(name, 478, 81); fitFaceText(text, 485, 242); }, 0);
   } else {              // a unit: name box 485 x 91 at (342, 551), or (342, 705) without rules text; rules text box 463 x 233 at (348, 705)
     const ny = hasText ? V.name : 705;
     const name = el("div", { class: "fName fNameBox", style: `left:${342 - 242}px;top:${ny - 45}px;width:485px;height:91px;font-size:${V.nameSize}px`, text: c.name || "" });
@@ -2972,9 +2988,9 @@ function cardFace(c, artUrl, width, maskUrl, frameUrl) {
   }
   if (!strat) f.append(el("div", { class: "fUnit", style: `top:${V.unit}px;font-size:${V.unitSize}px`, text: c.kind === "hero" ? kindName("hero") : c.keyword && c.keyword !== "none" ? lab(schema.keywords, c.keyword) : "" }));
   if (c.kind !== "hero" && c.cost != null && c.cost >= 0) {
-    const at = strat ? [572, 285] : V.energy;      // stratagems: measured on the art guide's examples
+    const at = V.energy;
     const ico = faceIcon("energy", "energy", at); if (ico) f.append(ico);
-    const nat = strat ? at : V.cost;
+    const nat = V.cost;
     f.append(el("div", { class: "fCost" + (ico ? " onIcon" : ""), style: `left:${nat[0]}px;top:${nat[1]}px`, text: String(c.cost) }));
   }
   if (!strat) {
@@ -2986,7 +3002,7 @@ function cardFace(c, artUrl, width, maskUrl, frameUrl) {
     }
   }
   const gem = { Common: "#cfe4ea", Rare: "#35c35a", Epic: "#9b4fd8", Legendary: "#f0a030" }[c.rarity];     // Rare is green in the game
-  const gat = strat ? [342, 920] : V.gem;
+  const gat = V.gem;
   const gemIcon = TIERS[c.rarity] ? faceIcon("rarity-" + TIERS[c.rarity], "rarity", gat) : null;
   if (gemIcon) f.append(gemIcon); else if (gem) f.append(el("div", { class: "fGem", style: `left:${gat[0]}px;top:${gat[1]}px;background:${gem}` }));
   box.append(f);
