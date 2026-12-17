@@ -8,5 +8,7 @@
  "Card_Trait/dontReturnFerocity": "Stays in play",
  "CardTraitDescription/dontReturnFerocity": "This unit is not shuffled back into the deck after using Ferocity.",
  "CardTraitDescription/huntMark#live": "When this enemy troop is destroyed, deal {0} damage to the enemy Warlord and Heal {0} to your Warlord. Can stack",
- "MenuDeck/Error/HasNotAssignedDefensiveCard": "This deck has no Defence card assigned. Play without one?"
+ "MenuDeck/Error/HasNotAssignedDefensiveCard": "This deck has no Defence card assigned. Play without one?",
+ "Card_Abilities/Ability_Name_CUSTOM-0015": "Duty",
+ "Card_Abilities/CUSTOM-0015": "Heal 2 to your Warlord, plus 1 for every friendly troop in play."
 }
