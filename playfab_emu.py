@@ -578,9 +578,56 @@ class CardCompiler:
                 out[field] = self._enum(table, b[k], what)
         if b.get("enchantment"):
             out["enchantment"] = {"$ref": b["enchantment"]}
-        for k in ("effectName", "effectText"):
-            if b.get(k):
-                out[k] = str(b[k])
+        if b.get("effectName"):
+            out["effectName"] = str(b["effectName"])
+        if b.get("effectText"):
+            out["effectText"] = self.effect_text_id(str(b["effectText"]).strip())
+        return out
+
+    # The game shows a lasting effect's hover text from the text entry Card_Abilities/<effectText>. Official cards
+    # use ids such as "EffectHiveFleet" (kept, so an update can reuse an official effect); anything else is the
+    # author's own hover text, given an id of the card's own and saved in game_texts for the custom-card package.
+    OFFICIAL_EFFECT_ID = re.compile(r"[A-Za-z]*Effect[A-Za-z]*")
+
+    def effect_text_id(self, value):
+        if self.OFFICIAL_EFFECT_ID.fullmatch(value):
+            return value
+        for tid, text in self.effect_texts.items():
+            if text == value:
+                return tid
+        tid = "%s-effect%d" % (self.card_id, len(self.effect_texts) + 1)
+        self.effect_texts[tid] = value[:200]
+        return tid
+
+    @staticmethod
+    def action_defaults(card):
+        """The action's title and text when the author left them empty: the keyword as written in the rules
+        text ("**Duty**: ...") and the rest of that line; else the keyword itself and the whole rules text."""
+        action = card.get("action") or {}
+        kw = str(action.get("keyword") or "")
+        text = str(card.get("text") or "")
+        title, body = (kw[:1].upper() + kw[1:]) if kw else "Action", ""
+        if kw:
+            m = re.search(r"^\s*\**\s*(%s)\s*\**\s*:\**\s*(.+)$" % re.escape(kw), text, re.I | re.M)
+            if m:
+                title, body = m.group(1), m.group(2)
+        if not body:
+            body = text
+        body = re.sub(r"\*\*|__|\[\[|\]\]", "", body).strip()
+        return title, body
+
+    def game_texts(self, card):
+        """The game text entries a custom card needs beyond its name and rules text, keyed by the game's term
+        names (Card_Abilities/...), for the package builder: the action's title and text, and effect hover texts."""
+        cid = self.card_id
+        out = {}
+        action = card.get("action")
+        if action and card.get("kind") != "tactic" and cid:
+            title, body = self.action_defaults(card)
+            out["Card_Abilities/Ability_Name_" + cid] = str(action.get("title") or "").strip() or title
+            out["Card_Abilities/" + cid] = str(action.get("text") or "").strip() or body
+        for tid, text in self.effect_texts.items():
+            out["Card_Abilities/" + tid] = text
         return out
 
     def _set(self, logic, part, values):
@@ -836,6 +883,8 @@ class CardCompiler:
 
     def compile(self, card):
         self.notes = []
+        self.card_id = str(card.get("updates") or card.get("id") or "")
+        self.effect_texts = {}      # effect text id -> the author's hover text (see effect_text_id)
         d = self._new("card")
         kind = card["kind"]
         d.update(m_Enabled=1, m_Script=copy.deepcopy(self.n["script"]), uniqueId=card.get("updates") or card.get("id") or "", cardName=card["name"],      # an update keeps the official card's id
@@ -3427,7 +3476,11 @@ class PlayFabEmulator:
                 with open(path, encoding="utf-8") as f:
                     self._native = json.load(f)
                 self._native_stamp = stamp
-            native, notes = CardCompiler(self._native).compile(card)
+            compiler = CardCompiler(self._native)
+            native, notes = compiler.compile(card)
+            # texts the game reads from its text file beyond the name and rules text (action title and text,
+            # effect hover texts), for the custom-card package; recomputed on every save
+            card["gameTexts"] = compiler.game_texts(card) if native is not None else {}
             return native, notes + self._creator_faction_notes(card)
         except Exception as e:
             log.exception("could not write %s in the game layout", card.get("id"))
@@ -3589,6 +3642,10 @@ class PlayFabEmulator:
             out[key] = {"cost": self._creator_int(action.get("cost", 0), 0, 12, key + " cost"), "effects": effects}
             if key == "action":
                 out[key].update(keyword=str(action.get("keyword") or "")[:30], note=str(action.get("note") or "")[:200])
+                # the action panel's title and text in the game (empty: taken from the rules text when compiled)
+                for k, limit in (("title", 40), ("text", 300)):
+                    if str(action.get(k) or "").strip():
+                        out[key][k] = str(action[k]).strip()[:limit]
             if isinstance(action.get("choose"), dict) or action.get("choose") is False:
                 out[key]["choose"] = action["choose"]
             if action.get("playAnim") is True:

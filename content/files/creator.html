@@ -1265,6 +1265,25 @@ function changeKeyword(t, v) {
   t.name = v;
   abilityFor(v);
 }
+// What the game shows on the action panel and button: a title and the action's text. Empty fields are filled
+// from the rules text when the card is saved (the keyword as written and the rest of its "**Duty**:" line).
+function actionDefaults(a) {
+  const kw = a.keyword || "", text = $("f_text") ? $("f_text").value : "";
+  let title = kw ? kwName(kw) : T("creator.actionTitleDefault", "Action"), body = "";
+  if (kw) {
+    const m = text.match(new RegExp("^\\s*\\**\\s*(" + kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")\\s*\\**\\s*:\\**\\s*(.+)$", "im"));
+    if (m) { title = m[1]; body = m[2]; }
+  }
+  return { title, text: (body || text).replace(/\*\*|__|\[\[|\]\]/g, "").trim() };
+}
+function actionTextFields(a) {
+  const d = actionDefaults(a);
+  return el("div", { class: "row" },
+    field(T("creator.actionTitle", "Action name in the game"), el("input", { value: a.title || "", maxLength: 40, placeholder: d.title,
+      oninput: e => { a.title = e.target.value; redraw(true); } })),
+    field(T("creator.actionText", "Action text in the game (shown on the action panel and button)"), el("textarea", { rows: 2, maxLength: 300, placeholder: d.text || T("creator.actionTextEmpty", "taken from the card text"),
+      value: a.text || "", oninput: e => { a.text = e.target.value; redraw(true); } }), true));
+}
 function drawKeywordAbility(t, def) {           // the box under a keyword that comes with an ability
   if (def.action) {
     const a = state.action && state.action.keyword === t.name ? state.action : null;
@@ -1275,7 +1294,8 @@ function drawKeywordAbility(t, def) {           // the box under a keyword that 
       el("div", { class: "row" },
         field(actionCostLabel(a), num(a.cost, v => { a.cost = v; }, 0, 12)),
         field(T("creator.actionNote", "Limits or conditions (optional)"), el("input", { value: a.note || "", maxLength: 200, placeholder: T("creator.actionNotePlaceholder", "e.g. once per turn"),
-          oninput: e => { a.note = e.target.value; redraw(true); } }), true)));
+          oninput: e => { a.note = e.target.value; redraw(true); } }), true)),
+      actionTextFields(a));
     if (actionHint(a)) b.append(el("p", { class: "hint", text: actionHint(a) }));
     a.effects.forEach((fx, j) => b.append(drawEffect(a, fx, j)));
     b.append(el("button", { class: "small", text: T("creator.addEffect", "+ Add effect"), onclick: () => { a.effects.push(newEffect()); redraw(); } }));
@@ -1838,7 +1858,7 @@ function drawBuff(b) {
         b.duration ? field(T("creator.andAlsoEnds", "…and also ends"), sel(schema.durations.filter(d => d.id !== b.duration), b.alsoLasts, v => { b.alsoLasts = v; }, false, T("creator.noSecondLimit", "no second limit"))) : null,
         !trait ? field(T("creator.buffNumber", "Number (e.g. an enchantment's value)"), num(b.traitValue, v => { b.traitValue = v; }, 0, 20)) : null),
       el("div", { class: "checks", style: "margin-bottom:8px" }, check(T("creator.permanentSurvivesSilence", "Permanent (survives silence)"), b, "permanent"), check(T("creator.doesNotStack", "Does not stack"), b, "doNotStack"), check(T("creator.playTheEnchantAnimation", "Play the enchant animation"), b, "enchantAnim")),
-      el("div", { class: "row" }, field(T("creator.shownAsName", "Shown as (name)"), textInput(b, "effectName", T("creator.nameShownOnTheCard", "name shown on the card")), true), field(T("creator.shownAsText", "Shown as (text)"), textInput(b, "effectText", T("creator.textShownOnTheCard", "text shown on the card"), 200), true)),
+      el("div", { class: "row" }, field(T("creator.shownAsName", "Shown as (name)"), textInput(b, "effectName", T("creator.nameShownOnTheCard", "name shown on the card")), true), field(T("creator.effectHoverText", "Hover text (shown when a player hovers the effect on the unit)"), textInput(b, "effectText", T("creator.effectHoverTextPlaceholder", "e.g. +2 Melee while your Warlord is damaged"), 200), true)),
       advOr(other) ? el("p", { class: "hint", text: T("creator.buffOtherPartsHelp", "Parts of other kinds of buff (official cards sometimes carry them with this one):") }) : null,
       advOr(other) ? el("div", { class: "row" }, ...(stats ? [] : statFields()), cost ? null : field(T("creator.costChange", "Cost change"), num(b.cost, v => { b.cost = v; }, -12, 12)),
         trait ? null : field(T("creator.keyword", "Keyword"), sel(schema.traits, b.trait, v => { b.trait = v; }, true, "none"))) : null,
@@ -1978,7 +1998,8 @@ function drawActionEntry() {
     el("div", { class: "row" },
       field(actionCostLabel(a), num(a.cost, v => { a.cost = v; }, 0, 12)),
       field(T("creator.actionNoteReviewer", "Limits or conditions (optional, for the reviewer)"), el("input", { value: a.note || "", maxLength: 200, placeholder: T("creator.actionNotePlaceholder", "e.g. once per turn"),
-        oninput: e => { a.note = e.target.value; redraw(true); } }), true)));
+        oninput: e => { a.note = e.target.value; redraw(true); } }), true)),
+    actionTextFields(a));
   if (actionHint(a)) b.append(el("p", { class: "hint", text: actionHint(a) + (a.keyword === "ferocity" ? " Note: Ferocity could not be activated on the rebuilt Space Wolves cards yet, so treat these as untested." : "") }));
   b.append(drawPick(a, a.effects, T("creator.pickAction", "What the player picks for the action"), T("creator.pickActionAdd", "+ Say what the player picks for the action")));
   a.effects.forEach((fx, j) => b.append(drawEffect(a, fx, j)));
@@ -2338,6 +2359,8 @@ function collect() {
   if (state.choose) c.choose = cleanTargets(state.choose); else if (state.choose === false) c.choose = false;
   if (state.action) {
     c.action = Object.assign({ keyword: state.action.keyword || "" }, trimActive(state.action));
+    if ((state.action.title || "").trim()) c.action.title = state.action.title.trim();
+    if ((state.action.text || "").trim()) c.action.text = state.action.text.trim();
     const kw = c.action.keyword, at = state.action.keywordAt;
     if (kw && at != null && kind !== "tactic" && !c.traits.some(t => t.name === kw))      // where a loaded card had it
       c.traits.splice(Math.min(at, c.traits.length), 0, { name: kw, value: kw === "oath" ? c.action.cost : 0 });
@@ -2736,7 +2759,7 @@ function fill(c) {
   redraw();
 }
 function fillActive(a) {
-  return { keyword: a.keyword || "", cost: a.cost || 0, note: a.note || "", playAnim: !!a.playAnim,
+  return { keyword: a.keyword || "", cost: a.cost || 0, note: a.note || "", playAnim: !!a.playAnim, title: a.title || "", text: a.text || "",
     choose: a.choose === false ? false : a.choose && typeof a.choose === "object" ? mergeTargets(a.choose) : null,
     effects: (a.effects || []).map(mergeEffect) };
 }
