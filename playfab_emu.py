@@ -1740,6 +1740,14 @@ class PlayFabEmulator:
             claimed = ""
         if claimed and claimed != sender:
             return err("NotAuthorized", "a chat message can only be sent as yourself", 1089, 403)
+        # The mod sends a message again when it could not tell whether it arrived (mod 0.15.40, a dropped
+        # connection); the same sender and cid is the same message, kept once.
+        cid = str(req.get("cid") or "")[:64]
+        if cid:
+            with self._chat_lock:
+                for e in reversed(self._chat[-self.CHAT_KEEP:]):
+                    if e.get("cid") == cid and e.get("sender") == sender:
+                        return ok({"id": e["id"], "repeat": True})
         if not self._allow("chat", sender, 8, 10):
             return err("TooManyAttempts", "slow down - too many messages", 1199, 429)
         refusal = self._chat_alliance_refusal(channel, sender, message)
@@ -1750,7 +1758,7 @@ class PlayFabEmulator:
             last = self._chat[-1]["id"] if self._chat else 0
             stamp = max(last + 1, int(time.time() * 1000))
             entry = {"id": stamp, "channel": channel, "sender": sender,
-                     "message": self._chat_stamp(message, stamp), "cid": str(req.get("cid") or ""), "t": now_iso()}
+                     "message": self._chat_stamp(message, stamp), "cid": cid, "t": now_iso()}
             self._chat.append(entry)
             if len(self._chat) > self.CHAT_KEEP * 2:      # trim the file now and then
                 self._chat = self._chat[-self.CHAT_KEEP:]
