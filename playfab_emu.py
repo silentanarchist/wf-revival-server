@@ -1801,6 +1801,80 @@ class PlayFabEmulator:
                 out[fid] = "offline"
         return out
 
+    # ------------------------------------------------------------------ chat translation (mod 0.15.41)
+    # The game's translate button (tap a chat message) used Everguild's Google Apps Script, which is gone. The mod asks
+    # here instead; this asks the owner's own Apps Script (claude/chat-translate-setup.md), set in revival-settings.json
+    # as "translate": {"provider": "google-script", "url": ".../exec", "secret": "..."}. Each text is translated once
+    # per language and kept (data/chat-translations.json, newest 5000), so taps by many players cost one call.
+    TRANSLATE_KEEP = 5000
+    _tr_lock = threading.Lock()
+    _tr_cache = None             # {sha1(text) + "|" + language: translation}, loaded on first use
+    _tr_day = ["", 0]            # [date, calls to Google today]
+    # the game's language codes -> Google's, where they differ
+    _TR_LANG = {"pt-BR": "pt", "zh-CN": "zh-CN", "zh-TW": "zh-TW"}
+
+    def _tr_file(self):
+        return os.path.join(os.path.dirname(self._chat_file), "chat-translations.json")
+
+    def api_Revival_ChatTranslate(self, req, headers):
+        me = self.store.session_player_id(headers)
+        if not me:
+            return err("NotAuthenticated", "sign in to use the chat", 1074, 401)
+        text = str(req.get("text") or "").strip()[:1000]
+        lang = str(req.get("to") or "en").strip()[:12]
+        if not text or not re.fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,4})?", lang):
+            return err("InvalidParams", "nothing to translate", 1000, 400)
+        lang = self._TR_LANG.get(lang, lang.split("-")[0].lower())
+        key = hashlib.sha1(text.encode("utf-8")).hexdigest() + "|" + lang
+        cls = type(self)
+        with cls._tr_lock:
+            if cls._tr_cache is None:
+                try:
+                    with open(self._tr_file(), encoding="utf-8") as f:
+                        cls._tr_cache = dict(json.load(f))
+                except (OSError, ValueError):
+                    cls._tr_cache = {}
+            hit = cls._tr_cache.get(key)
+        if hit is not None:
+            return ok({"text": hit, "cached": True})
+        if not self._allow("chat-translate", me, 30, 60):
+            return err("TooManyAttempts", "too many translations, wait a moment", 1199, 429)
+        conf = self._settings().get("translate") or {}
+        url, secret = str(conf.get("url") or ""), str(conf.get("secret") or "")
+        if conf.get("provider") != "google-script" or not url.startswith("https://script.google.com/") or not secret:
+            return err("ServiceUnavailable", "chat translation is not set up on this server", 1123, 503)
+        import urllib.request
+        body = json.dumps({"secret": secret, "text": text, "to": lang}).encode("utf-8")
+        rq = urllib.request.Request(url, data=body, method="POST", headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(rq, timeout=20) as resp:
+                answer = json.loads(resp.read().decode("utf-8", "replace"))
+        except Exception as e:
+            log.warning("chat translate: the translation script did not answer (%s)", type(e).__name__)
+            return err("ServiceUnavailable", "translation is not available right now", 1123, 503)
+        if not isinstance(answer, dict) or not answer.get("ok") or not isinstance(answer.get("text"), str):
+            log.warning("chat translate: the translation script refused (%s)", str((answer or {}).get("error"))[:120] if isinstance(answer, dict) else "not JSON")
+            return err("ServiceUnavailable", "translation is not available right now", 1123, 503)
+        out = answer["text"][:2000]
+        with cls._tr_lock:
+            cls._tr_cache[key] = out
+            while len(cls._tr_cache) > self.TRANSLATE_KEEP:
+                cls._tr_cache.pop(next(iter(cls._tr_cache)))
+            day = time.strftime("%Y-%m-%d")
+            if cls._tr_day[0] != day:
+                cls._tr_day[:] = [day, 0]
+            cls._tr_day[1] += 1
+            calls = cls._tr_day[1]
+            try:
+                tmp = self._tr_file() + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(cls._tr_cache, f, ensure_ascii=False)
+                os.replace(tmp, self._tr_file())
+            except OSError:
+                log.exception("could not save the chat translations")
+        log.info("chat translate: %d characters to %s (%d call(s) to Google today)", len(text), lang, calls)
+        return ok({"text": out})
+
     def api_Revival_ChatPoll(self, req, headers):
         me = self.store.session_player_id(headers)
         if not me:
