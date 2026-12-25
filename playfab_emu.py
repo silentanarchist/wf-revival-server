@@ -6794,8 +6794,17 @@ class PlayFabEmulator:
                 log.exception("could not tidy the request log")
         entry = {"t": now_iso(), "api": api, "status": status, "note": note, "request": self._log_safe(req),
                  "response": self._log_safe(resp) if len(json.dumps(resp)) < 4000 else "<large>"}
-        with self.log_lock, open(self.log_path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        # The request log is a record only: a request must never fail because its entry could not be written.
+        # On 2026-12-24 logs/playfab.jsonl became unreadable on disk (open: "[Errno 22] Invalid argument"), and from
+        # then on every game request ended here with no answer - nobody could sign in. Now the failure is noted at
+        # most every five minutes and the request carries on.
+        try:
+            with self.log_lock, open(self.log_path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        except OSError as e:
+            if time.time() - getattr(self, "_log_failed_at", 0) >= 300:
+                self._log_failed_at = time.time()
+                log.error("request log: could not write %s (%s); requests are answered without it", self.log_path, e)
 
     def _player(self, headers):
         p = self.store.from_session(headers)
