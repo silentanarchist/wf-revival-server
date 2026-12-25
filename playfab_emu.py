@@ -25,6 +25,11 @@ import unicodedata
 import io
 import zipfile
 
+import data_mirror
+# The data folder is kept twice when revival-settings.json names a "dataMirror" folder on another drive
+# (data_mirror.py): these three stand in for Python's own, and act on both folders for paths inside the data
+# folder. Every other path, and everything while no mirror is set, goes straight to Python's own functions.
+open, os, shutil = data_mirror.open, data_mirror.os, data_mirror.shutil
 import photon_emu
 import match_checks
 if not hasattr(photon_emu, "SEEN"):        # an older photon_emu (before a restart) has no table of its own
@@ -1584,6 +1589,11 @@ except Exception:                         # never let the log setup stop the gam
 class PlayFabEmulator:
     def __init__(self, data_root, content_root, log_dir):
         self.content_root = content_root
+        # before anything reads the data folder: the second copy of it, if the owner has set one ("dataMirror")
+        try:
+            data_mirror.configure(data_root, str(self._settings().get("dataMirror") or "").strip())
+        except Exception:
+            log.exception("data mirror: could not be set up; the server runs without it")
         self.store = Store(data_root, content_root)
         self.store.banned = self._banned_ids
         # the match service asks for a match ticket whenever accounts are required - from the

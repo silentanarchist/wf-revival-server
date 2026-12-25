@@ -26,6 +26,8 @@ import threading
 import time
 import uuid
 
+import data_mirror
+open, os = data_mirror.open, data_mirror.os       # the data folder may be kept twice (data_mirror.py); other paths are untouched
 import match_referee
 if globals().get("_referee_loaded"):          # this file is being reloaded: take edits to the referee too
     try:
